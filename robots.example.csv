@@ -1,0 +1,6 @@
+name,id,ip,remote,user
+Sprout (Ethernet),,<ETHERNET_IP>,sprout,fauna
+Blue Sprout,<SERIAL_ID>,<ROBOT_IP>,sproutBlue,fauna
+G1 EDU (Ethernet),,<ETHERNET_IP>,g1edu,unitree
+Red G1 EDU,<SERIAL_ID>,<ROBOT_IP>,g1eduRed,unitree
+Stompy,<SERIAL_ID>,,stompy,unitree
