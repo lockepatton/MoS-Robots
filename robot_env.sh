@@ -14,6 +14,7 @@ rhelp() {
     echo "  rping [flags]            - Ping active robot"
     echo "  rscp <src> [dst]         - Copy files (prefix remote path with r:)"
     echo "  rbackup                  - Backup logs to Dropbox (auto-detects Sprout vs G1)"
+    echo "  rupdate                  - Update active robot software (Sprout SDK)"
 }
 
 # ==========================================
@@ -22,6 +23,13 @@ rhelp() {
 # Populates global arrays with names, serial IDs, IPs, rclone remotes, and SSH users
 # Path to external robot roster CSV
 export ROBOT_CSV="${ROBOT_CSV:-$HOME/scripts/robots.csv}"
+
+# ==========================================
+# 2. SHARED ROBOT ROSTER & STATUS SCANNER
+# ==========================================
+# Default to robots.csv in the exact same directory as robot_env.sh
+_ROBOT_ENV_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+export ROBOT_CSV="${ROBOT_CSV:-$_ROBOT_ENV_DIR/robots.csv}"
 
 # Reads robot definitions from ROBOT_CSV into aligned global arrays
 _load_robot_roster() {
@@ -33,6 +41,7 @@ _load_robot_roster() {
 
     if [[ ! -f "$ROBOT_CSV" ]]; then
         echo "Error: Robot CSV file not found at '$ROBOT_CSV'."
+        echo "Tip: Copy 'robots.example.csv' to '$ROBOT_CSV' and add your robot details."
         return 1
     fi
 
@@ -70,6 +79,11 @@ _load_robot_roster() {
         ROBOT_REMOTES+=("$remote")
         ROBOT_USERS+=("$user")
     done < "$ROBOT_CSV"
+
+    if (( ${#ROBOT_NAMES[@]} == 0 )); then
+        echo "Error: No robots found in '$ROBOT_CSV' (file is empty or header-only)."
+        return 1
+    fi
 }
 
 # Runs parallel TCP port 22 checks and prints an aligned status table
@@ -422,7 +436,7 @@ _backup_g1() {
     local log_filename="G1_${id_tag}_$(date +%Y%m%d_%H%M).txt"
 
     echo "Creating log file on G1: ~/$log_filename"
-    ssh -o ConnectTimeout=5 "$SELECTED_TARGET" "sudo journalctl -b --no-pager -o short-iso > ~/$log_filename" || {
+    ssh -t -o ConnectTimeout=5 "$SELECTED_TARGET" "sudo journalctl -b --no-pager -o short-iso > ~/$log_filename" || {
         echo "Error: Failed to generate journalctl log on $SELECTED_ROBOT."
         return 1
     }
@@ -449,3 +463,133 @@ _backup_g1() {
             ;;
     esac
 }
+
+# ==========================================
+# 7. UPDATE ROBOT SOFTWARE
+# ==========================================
+# Routes update workflow based on whether active robot is a Sprout or G1 EDU
+rupdate() {
+    _check_robot || return 1
+
+    if [[ "$SELECTED_ROBOT" == *"Sprout"* ]]; then
+        _updateSprout
+    elif [[ "$SELECTED_ROBOT" == *"G1"* || "$SELECTED_ROBOT" == "Stompy" ]]; then
+        _updateG1
+    else
+        echo "Unknown robot type: $SELECTED_ROBOT"
+        return 1
+    fi
+}
+
+# Searches for fauna-sdk-*.zip, replaces existing ~/fauna-sdk folder, verifies VERSION, and runs update.py
+_updateSprout() {
+    local sdk_dir="$HOME/fauna-sdk"
+    local search_paths=("$HOME")
+
+    read -p "Download the newest Sprout SDK at https://faunarobotics.com. Press Enter when download is complete or CTRL C to cancel."
+
+    if command -v cmd.exe &> /dev/null; then
+        local win_user
+        win_user=$(cmd.exe /c "echo %USERNAME%" 2>/dev/null | tr -d '\r')
+        [[ -d "/mnt/c/Users/$win_user/Downloads" ]] && search_paths+=("/mnt/c/Users/$win_user/Downloads")
+    fi
+
+    # 1. Find all fauna-sdk-*.zip archives across $HOME and Windows Downloads
+    local zips=()
+    while IFS= read -r z; do
+        zips+=("$z")
+    done < <(find "${search_paths[@]}" -maxdepth 1 -type f -iname "fauna-sdk-*.zip" 2>/dev/null | sort -V)
+
+    local selected_zip=""
+    if (( ${#zips[@]} == 1 )); then
+        selected_zip="${zips[0]}"
+    elif (( ${#zips[@]} > 1 )); then
+        local latest_idx=${#zips[@]}
+        echo "Multiple SDK zip archives found:"
+        for i in "${!zips[@]}"; do
+            printf "  %d) %s\n" "$((i + 1))" "${zips[$i]}"
+        done
+
+        while true; do
+            read -e -p "Select archive to unzip (1-${latest_idx}) [${latest_idx}]: " -i "$latest_idx" zip_choice
+            if [[ "$zip_choice" =~ ^[0-9]+$ ]] && (( zip_choice >= 1 && zip_choice <= latest_idx )); then
+                selected_zip="${zips[$((zip_choice - 1))]}"
+                break
+            fi
+            echo "Invalid selection. Enter a number between 1 and ${latest_idx}."
+        done
+    else
+        read -e -p "No fauna-sdk zip found. Enter path to zip (or press Enter to use existing ~/fauna-sdk): " manual_zip
+        selected_zip="${manual_zip/#\~/$HOME}"
+    fi
+
+    # 2. Remove existing ~/fauna-sdk folder and unzip the fresh archive
+    if [[ -n "$selected_zip" ]]; then
+        if [[ ! -f "$selected_zip" ]]; then
+            echo "Error: Archive '$selected_zip' not found."
+            return 1
+        fi
+
+        echo "Archive ready: $selected_zip"
+        if [[ -d "$sdk_dir" ]]; then
+            read -e -p "Existing '$sdk_dir' found. Delete it and unzip fresh copy? (y/n): " -i "y" confirm_replace
+            if [[ "$confirm_replace" =~ ^[Yy] ]]; then
+                rm -rf "$sdk_dir"
+                unzip -q "$selected_zip" -d "$HOME" || {
+                    echo "Error: Failed to unzip '$selected_zip'."
+                    return 1
+                }
+                echo "Extracted fresh SDK to '$sdk_dir'."
+            else
+                echo "Keeping existing '$sdk_dir' folder."
+            fi
+        else
+            unzip -q "$selected_zip" -d "$HOME" || {
+                echo "Error: Failed to unzip '$selected_zip'."
+                return 1
+            }
+            echo "Extracted SDK to '$sdk_dir'."
+        fi
+    fi
+
+    # 3. Verify ~/fauna-sdk and VERSION file exist
+    if [[ ! -d "$sdk_dir" ]]; then
+        echo "Error: Directory '$sdk_dir' does not exist."
+        return 1
+    fi
+
+    local version_file="$sdk_dir/VERSION"
+    if [[ ! -f "$version_file" ]]; then
+        echo "Error: VERSION file not found inside '$sdk_dir'."
+        return 1
+    fi
+
+    local sdk_version
+    sdk_version=$(tr -d '\r\n' < "$version_file")
+
+    # 4. Confirm target robot and SDK version before running update
+    echo "-----------------------------------"
+    echo "Target Robot: $SELECTED_ROBOT ($SELECTED_IP)"
+    echo "SDK Path:     $sdk_dir"
+    echo "SDK Version:  $sdk_version"
+    echo "-----------------------------------"
+
+    read -e -p "Proceed with updating $SELECTED_ROBOT to v${sdk_version}? (y/n): " -i "y" confirm_update
+    if [[ ! "$confirm_update" =~ ^[Yy] ]]; then
+        echo "Update cancelled."
+        return 0
+    fi
+
+    # 5. Run uv update inside a subshell so current directory stays unchanged
+    (
+        cd "$sdk_dir" || exit 1
+        uv run scripts/update.py "$SELECTED_IP"
+    )
+}
+
+# Placeholder for future G1 EDU update workflow
+_updateG1() {
+    echo "G1 EDU update is not configured yet (Active: $SELECTED_ROBOT)."
+    return 1
+}
+ 

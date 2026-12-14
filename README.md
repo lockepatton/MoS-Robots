@@ -65,6 +65,7 @@ Stompy,<SERIAL_ID>,,stompy,unitree
 | `rssh [cmd]` | SSH into the active robot, or execute a single remote command. |
 | `rping [flags]` | Ping the active robot. |
 | `rscp <src> [dst]` | Copy files to/from the active robot (prefix the remote path with `r:`). |
+| `rupdate` | Update the active robot's software (unzips latest `fauna-sdk-*.zip`, verifies `VERSION`, and runs `update.py`). |
 | `rbackup` | Stream robot logs to Dropbox (`deploy_logs` for Sprout; `journalctl` boot logs for G1 EDU). |
 | `rhelp` | Print a quick command summary in the terminal. |
 
@@ -106,3 +107,12 @@ rbackup
 ```
 - **Sprout**: Streams `deploy_logs` directly to `dropbox:SproutLogs` using `--size-only` and `--fast-list` (with optional prompts for minimum file age, sort order, and dry runs).
 - **G1 EDU**: Generates a timestamped `journalctl -b` log file on the robot (`~/G1_<ROBOT_ID>_YYYYMMDD_HHMM.txt`), runs an `rclone` dry run, and copies it to `dropbox:G1Logs`.
+
+### 5. Update Robot Software (`rupdate`)
+```bash
+rupdate
+```
+- Asks user to downlaod newest Sprout SDK from [Fauna Robotics Releases](https://docs.faunarobotics.com/dev/releases/)
+- Scans `~`, and Windows `Downloads` for `fauna-sdk-*.zip`.
+- Prompts to replace any existing `~/fauna-sdk` directory with the fresh extraction.
+- Reads and displays `~/fauna-sdk/VERSION` for confirmation before running `uv run scripts/update.py` against the active Sprout.
