@@ -22,14 +22,14 @@ rhelp() {
 # ==========================================
 # Populates global arrays with names, serial IDs, IPs, rclone remotes, and SSH users
 # Path to external robot roster CSV
-export ROBOT_CSV="${ROBOT_CSV:-$HOME/scripts/robots.csv}"
+export ROBOT_CSV="${ROBOT_CSV:-$HOME/MoS-Robots/robots.csv}"
 
 # ==========================================
 # 2. SHARED ROBOT ROSTER & STATUS SCANNER
 # ==========================================
-# Default to robots.csv in the exact same directory as robot_env.sh
-_ROBOT_ENV_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-export ROBOT_CSV="${ROBOT_CSV:-$_ROBOT_ENV_DIR/robots.csv}"
+# Always look for robots.csv in the same directory as robot_env.sh
+_ROBOT_ENV_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+export ROBOT_CSV="$_ROBOT_ENV_DIR/robots.csv"
 
 # Reads robot definitions from ROBOT_CSV into aligned global arrays
 _load_robot_roster() {
