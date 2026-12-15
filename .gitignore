@@ -1,6 +1,6 @@
 robots.csv
 */.env
-reasoner_logs/
+reasoner_logs/*
 
 # Python virtual environments and cache files
 .venv/
