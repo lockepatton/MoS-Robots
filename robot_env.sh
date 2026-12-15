@@ -7,8 +7,8 @@
 # Displays all available robot toolkit commands in the terminal
 rhelp() {
     echo "Robot Toolkit Commands:"
-    echo "  rstatus [--live]         - Check online/offline status of all robots"
-    echo "  pickrobot                - Live-scan and select active robot"
+    echo "  rstatus [--live]         - Check online/offline status of all robots."
+    echo "  pickrobot                - Live-scan and select active robot. 'selectrobot' and 'rselect' do the same."
     echo "  rinfo                    - Show currently selected robot details"
     echo "  rssh [cmd]               - SSH into active robot (or run remote command)"
     echo "  rping [flags]            - Ping active robot"
@@ -153,6 +153,11 @@ rstatus() {
 # 3. INTERACTIVE LIVE ROBOT SELECTOR
 # ==========================================
 # Live-scans robots every 2 seconds without erasing partially typed input
+
+# Aliases for pickrobot
+alias selectrobot='pickrobot'
+alias rselect='pickrobot'
+
 pickrobot() {
     SELECTED_ROBOT="" _check_wifi || return 1
     _load_robot_roster
@@ -223,6 +228,7 @@ pickrobot() {
         fi
     done
 }
+
 
 # ==========================================
 # 4. NETWORK & ROBOT VALIDATION HELPERS
@@ -341,13 +347,13 @@ rscp() {
 # ==========================================
 # 6. BACKUP ROBOT LOGS (DIRECT TO DROPBOX)
 # ==========================================
-# Routes backup workflow based on whether active robot is a Sprout or G1 EDU
+# Routes backup workflow based on whether active robot is a Sprout or G1 EDU or GO2 or R1
 rbackup() {
     _check_robot || return 1
 
     if [[ "$SELECTED_ROBOT" == *"Sprout"* ]]; then
         _backup_sprout
-    elif [[ "$SELECTED_ROBOT" == *"G1"* || "$SELECTED_ROBOT" == "Stompy" ]]; then
+    elif [[ "$SELECTED_ROBOT" == *"G1"* || "$SELECTED_ROBOT" == *"Go2"* || "$SELECTED_ROBOT" == *"R1"* || "$SELECTED_ROBOT" == "Stompy" ]]; then
         _backup_g1
     else
         echo "Unknown robot type: $SELECTED_ROBOT"
@@ -460,13 +466,13 @@ _backup_g1() {
 # ==========================================
 # 7. UPDATE ROBOT SOFTWARE
 # ==========================================
-# Routes update workflow based on whether active robot is a Sprout or G1 EDU
+# Routes update workflow based on whether active robot is a Sprout or G1 EDU or GO2 or R1
 rupdate() {
     _check_robot || return 1
 
     if [[ "$SELECTED_ROBOT" == *"Sprout"* ]]; then
         _updateSprout
-    elif [[ "$SELECTED_ROBOT" == *"G1"* || "$SELECTED_ROBOT" == "Stompy" ]]; then
+    elif [[ "$SELECTED_ROBOT" == *"G1"* || "$SELECTED_ROBOT" == *"Go2"* || "$SELECTED_ROBOT" == *"R1"* || "$SELECTED_ROBOT" == "Stompy" ]]; then
         _updateG1
     else
         echo "Unknown robot type: $SELECTED_ROBOT"
@@ -585,4 +591,4 @@ _updateG1() {
     echo "G1 EDU update is not configured yet (Active: $SELECTED_ROBOT)."
     return 1
 }
- 
+
