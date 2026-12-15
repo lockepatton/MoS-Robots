@@ -18,7 +18,7 @@ rhelp() {
     echo "  rprofile                 - Sync .bash_profile_sprout to selected Sprout(s)"
     echo "  rreasoner                - Stage latest reasoner_main_v*.py and sync MoS-Reasoner to Sprout(s)"
     echo "  rstartreasoner           - Start MoS-Reasoner on active Sprout (Ctrl+C to stop)"
-        }
+}
 
 # ==========================================
 # 2. SHARED ROBOT ROSTER & STATUS SCANNER
@@ -807,3 +807,5 @@ rstartreasoner() {
     echo "Stopped MoS-Reasoner on $SELECTED_ROBOT."
     echo "Log saved: $log_file"
 }
+
+

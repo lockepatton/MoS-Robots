@@ -1,8 +1,8 @@
 # Robot Environment Toolkit (`robot_env.sh`)
 
-A lightweight Bash toolkit for managing, monitoring, and backing up **Sprout** and **G1 EDU** robots from a Windows 11 / WSL2 terminal.
+A lightweight Bash toolkit for managing, monitoring, updating, and deploying software to **Sprout** and **Unitree (G1 EDU, Go2, R1)** robots from a Windows 11 / WSL2 terminal.
 
-Select a robot once per terminal session to export its target address, serial ID, SSH user, and `rclone` remote—then run `rssh`, `rping`, `rscp`, and `rbackup` without retyping connection details.
+Select a robot once per terminal session to export its target address, serial ID, SSH user, and `rclone` remote—then run `rssh`, `rping`, `rscp`, `rbackup`, `rupdate`, `rprofile`, `rreasoner`, and `rstartreasoner` without retyping connection details.
 
 ---
 
@@ -14,16 +14,12 @@ Select a robot once per terminal session to export its target address, serial ID
 
 ## Installation
 
-1. Place `robot_env.sh` and `robots.csv` in your scripts directory (e.g., `~/scripts/`).
+1. Clone or place the `MoS-Robots` folder (containing `robot_env.sh` and `robots.csv`) in your home directory (`~/MoS-Robots/`).
 2. Add the following line to the bottom of your `~/.bashrc`:
    ```bash
-   source ~/scripts/robot_env.sh
+   source ~/MoS-Robots/robot_env.sh
    ```
-   *(Optional)* If you store `robots.csv` in a custom location, set `ROBOT_CSV` before sourcing:
-   ```bash
-   export ROBOT_CSV="/path/to/your/robots.csv"
-   source ~/scripts/robot_env.sh
-   ```
+   *(Note: `robot_env.sh` automatically looks for `robots.csv`, `.bash_profile_sprout`, `MoS-Reasoner/`, and `MoS-Reasoner-Versions/` in the same directory where `robot_env.sh` is stored.)*
 3. Reload your shell configuration:
    ```bash
    source ~/.bashrc
@@ -33,7 +29,7 @@ Select a robot once per terminal session to export its target address, serial ID
 
 ## Configuring `robots.csv`
 
-Set up your `robots.csv` to populate your robot details.
+Set up your `robots.csv` inside `~/MoS-Robots/` to populate your robot details.
 
 ```csv
 name,id,ip,remote,user
@@ -41,16 +37,18 @@ Sprout (Ethernet),,<ETHERNET_IP>,sprout,fauna
 Blue Sprout,<SERIAL_ID>,<ROBOT_IP>,sproutBlue,fauna
 G1 EDU (Ethernet),,<ETHERNET_IP>,g1edu,unitree
 Red G1 EDU,<SERIAL_ID>,<ROBOT_IP>,g1eduRed,unitree
+Go2 (Ethernet),,<ETHERNET_IP>,go2,unitree
+R1 (Ethernet),,<ETHERNET_IP>,r1,unitree
 Stompy,<SERIAL_ID>,,stompy,unitree
 ```
 
 | Column | Description |
 | :--- | :--- |
-| `name` | Display name shown in menus (include `(Ethernet)` to always skip Wi-Fi checks). |
-| `id` | Robot serial/asset ID (used in G1 backup log filenames; leave blank if none). |
+| `name` | Display name shown in menus (include `(Ethernet)` to skip Wi-Fi checks). |
+| `id` | Robot serial/asset ID (used in log filenames; leave blank if none). |
 | `ip` | Robot IPv4 address or hostname (leave blank if offline/unassigned). |
 | `remote` | Matching `rclone` remote name configured on your machine. |
-| `user` | SSH username (`fauna` for Sprout, `unitree` for G1 EDU). |
+| `user` | SSH username (`fauna` for Sprout, `unitree` for G1 EDU / Go2 / R1). |
 
 ---
 
@@ -65,8 +63,11 @@ Stompy,<SERIAL_ID>,,stompy,unitree
 | `rssh [cmd]` | SSH into the active robot, or execute a single remote command. |
 | `rping [flags]` | Ping the active robot. |
 | `rscp <src> [dst]` | Copy files to/from the active robot (prefix the remote path with `r:`). |
-| `rupdate` | Update the active robot's software (unzips latest `fauna-sdk-*.zip`, verifies `VERSION`, and runs `update.py`). |
-| `rbackup` | Stream robot logs to Dropbox (`deploy_logs` for Sprout; `journalctl` boot logs for G1 EDU). |
+| `rupdate` | Update Sprout software (unzips selected `fauna-sdk-*.zip`, verifies `VERSION`, and runs `update.py`). |
+| `rbackup` | Stream robot logs to Dropbox (`deploy_logs` for Sprout; `journalctl` boot logs for Unitree). |
+| `rprofile` | Deploy `.bash_profile_sprout` to `~/.bash_profile` on your active Sprout or selected Sprouts. |
+| `rreasoner` | Select a `reasoner_main_v*.py` from `MoS-Reasoner-Versions/` (defaults to newest) and sync `MoS-Reasoner/` to Sprout(s). |
+| `rstartreasoner` | Run `MoS-Reasoner` interactively on the active Sprout (`Ctrl+C` to stop) and log output to `reasoner_logs/`. |
 | `rhelp` | Print a quick command summary in the terminal. |
 
 ---
@@ -106,13 +107,20 @@ rscp r:deploy_logs/ ~/local_backups/
 rbackup
 ```
 - **Sprout**: Streams `deploy_logs` directly to `dropbox:SproutLogs` using `--size-only` and `--fast-list` (with optional prompts for minimum file age, sort order, and dry runs).
-- **G1 EDU**: Generates a timestamped `journalctl -b` log file on the robot (`~/G1_<ROBOT_ID>_YYYYMMDD_HHMM.txt`), runs an `rclone` dry run, and copies it to `dropbox:G1Logs`.
+- **Unitree (G1 EDU / Go2 / R1)**: Generates a timestamped `journalctl -b` log file on the robot (`~/G1_<ROBOT_ID>_YYYYMMDD_HHMM.txt`), runs an `rclone` dry run, and copies it to `dropbox:G1Logs`.
 
 ### 5. Update Robot Software (`rupdate`)
 ```bash
 rupdate
 ```
-- Asks user to downlaod newest Sprout SDK from [Fauna Robotics Releases](https://docs.faunarobotics.com/dev/releases/)
-- Scans `~`, and Windows `Downloads` for `fauna-sdk-*.zip`.
+- Prompts you to download the newest Sprout SDK from [Fauna Robotics Releases](https://docs.faunarobotics.com/dev/releases/).
+- Scans `~` and Windows `Downloads` for `fauna-sdk-*.zip` (defaulting to the highest version if multiple exist).
 - Prompts to replace any existing `~/fauna-sdk` directory with the fresh extraction.
 - Reads and displays `~/fauna-sdk/VERSION` for confirmation before running `uv run scripts/update.py` against the active Sprout.
+
+### 6. Deploy & Run Sprout Profile and Reasoner (`rprofile`, `rreasoner`, & `rstartreasoner`)
+```bash
+rprofile              # Push .bash_profile_sprout to active or chosen Sprout(s)
+rreasoner             # Stage chosen reasoner version into MoS-Reasoner/ and sync to Sprout(s)
+rstartreasoner        # Start reasoner on active Sprout (Ctrl+C to stop) and save log to reasoner_logs/
+```
