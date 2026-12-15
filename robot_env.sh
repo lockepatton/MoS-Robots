@@ -15,7 +15,10 @@ rhelp() {
     echo "  rscp <src> [dst]         - Copy files (prefix remote path with r:)"
     echo "  rbackup                  - Backup logs to Dropbox (auto-detects Sprout vs G1)"
     echo "  rupdate                  - Update active robot software (Sprout SDK)"
-}
+    echo "  rprofile                 - Sync .bash_profile_sprout to selected Sprout(s)"
+    echo "  rreasoner                - Stage latest reasoner_main_v*.py and sync MoS-Reasoner to Sprout(s)"
+    echo "  rstartreasoner           - Start MoS-Reasoner on active Sprout (Ctrl+C to stop)"
+        }
 
 # ==========================================
 # 2. SHARED ROBOT ROSTER & STATUS SCANNER
@@ -592,3 +595,215 @@ _updateG1() {
     return 1
 }
 
+
+# ==========================================
+# 8. DEPLOY SPROUT .BASH_PROFILE
+# ==========================================
+# Helper to pick one or multiple Sprouts (defaults to active $SELECTED_ROBOT)
+_select_target_sprouts() {
+    TARGET_INDICES=()
+    _load_robot_roster || return 1
+
+    # If an active Sprout is already selected, offer to use it or pick specific Sprouts
+    if [[ -n "$SELECTED_ROBOT" && "$SELECTED_ROBOT" == *"Sprout"* ]]; then
+        read -e -p "Deploy to active robot '$SELECTED_ROBOT' only? (y = active robot, n = pick specific Sprouts): " -i "y" use_active
+        if [[ "$use_active" =~ ^[Yy] ]]; then
+            for i in "${!ROBOT_NAMES[@]}"; do
+                if [[ "${ROBOT_NAMES[$i]}" == "$SELECTED_ROBOT" ]]; then
+                    TARGET_INDICES+=("$i")
+                    return 0
+                fi
+            done
+        fi
+    fi
+
+    # Otherwise list all Sprouts with configured IPs
+    echo "Available Sprouts:"
+    for i in "${!ROBOT_NAMES[@]}"; do
+        [[ "${ROBOT_NAMES[$i]}" != *"Sprout"* ]] && continue
+        [[ -z "${ROBOT_IPS[$i]}" ]] && continue
+        printf "  %2d) %-20s (%s)\n" "$((i + 1))" "${ROBOT_NAMES[$i]}" "${ROBOT_IPS[$i]}"
+    done
+
+    read -e -p "Enter Sprout numbers separated by spaces (e.g., '2 3 4'): " selections
+    for num in $selections; do
+        if [[ "$num" =~ ^[0-9]+$ ]] && (( num >= 1 && num <= ${#ROBOT_NAMES[@]} )); then
+            local idx=$((num - 1))
+            if [[ "${ROBOT_NAMES[$idx]}" != *"Sprout"* ]]; then
+                echo "Skipping #${num} (${ROBOT_NAMES[$idx]} - not a Sprout)."
+            elif [[ -z "${ROBOT_IPS[$idx]}" ]]; then
+                echo "Skipping #${num} (${ROBOT_NAMES[$idx]} - no IP configured)."
+            else
+                TARGET_INDICES+=("$idx")
+            fi
+        else
+            echo "Skipping invalid selection: $num"
+        fi
+    done
+
+    (( ${#TARGET_INDICES[@]} > 0 )) || { echo "No valid Sprouts selected."; return 1; }
+}
+
+# Syncs ~/MoS-Robots/.bash_profile_sprout to ~/.bash_profile on selected Sprout(s)
+rprofile() {
+    local local_profile="$_ROBOT_ENV_DIR/.bash_profile_sprout"
+    if [[ ! -f "$local_profile" ]]; then
+        echo "Error: Local profile not found at '$local_profile'."
+        return 1
+    fi
+
+    local TARGET_INDICES=()
+    _select_target_sprouts || return 1
+
+    for idx in "${TARGET_INDICES[@]}"; do
+        local r_name="${ROBOT_NAMES[$idx]}"
+        local r_target="${ROBOT_USERS[$idx]}@${ROBOT_IPS[$idx]}"
+
+        SELECTED_ROBOT="$r_name" _check_wifi || continue
+
+        echo "-----------------------------------"
+        echo "Deploying .bash_profile_sprout -> $r_name ($r_target)"
+        scp -o ConnectTimeout=5 "$local_profile" "${r_target}:~/.bash_profile" && \
+            echo "Success: Updated ~/.bash_profile on $r_name." || \
+            echo "Error: Failed to update $r_name."
+    done
+}
+
+
+# ==========================================
+# 9. DEPLOY MOS-REASONER TO SPROUT(S)
+# ==========================================
+# Defaults to deploying the highest version from MoS-Reasoner-Versions/, or shows other options if declined
+rreasoner() {
+    local reasoner_dir="$_ROBOT_ENV_DIR/MoS-Reasoner"
+    local versions_dir="$_ROBOT_ENV_DIR/MoS-Reasoner-Versions"
+
+    if [[ ! -d "$reasoner_dir" ]]; then
+        echo "Error: 'MoS-Reasoner' folder not found at '$reasoner_dir'."
+        return 1
+    fi
+
+    # 1. Scan MoS-Reasoner-Versions/ for versioned files sorted lowest -> highest
+    local versions=()
+    if [[ -d "$versions_dir" ]]; then
+        while IFS= read -r f; do
+            versions+=("$f")
+        done < <(find "$versions_dir" -maxdepth 1 -type f -name "reasoner_main_v*.py" 2>/dev/null | sort -V)
+    fi
+
+    if (( ${#versions[@]} > 0 )); then
+        local max_idx=${#versions[@]}
+        local latest_file="${versions[$((max_idx - 1))]}"
+        local latest_name
+        latest_name=$(basename "$latest_file")
+
+        # Prompt to deploy the newest version by default
+        read -e -p "Deploy newest version '$latest_name'? (y = yes, n = choose different version): " -i "y" use_latest
+
+        if [[ "$use_latest" =~ ^[Yy] ]]; then
+            cp "$latest_file" "$reasoner_dir/reasoner_main.py" || {
+                echo "Error: Failed to copy '$latest_name' into MoS-Reasoner/reasoner_main.py."
+                return 1
+            }
+            echo "Updated MoS-Reasoner/reasoner_main.py <- $latest_name"
+        else
+            # Show all options if user chooses 'n'
+            echo "Available reasoner versions in 'MoS-Reasoner-Versions/':"
+            echo "  0) Keep current MoS-Reasoner/reasoner_main.py as-is"
+            for i in "${!versions[@]}"; do
+                printf "  %d) %s\n" "$((i + 1))" "$(basename "${versions[$i]}")"
+            done
+
+            while true; do
+                read -e -p "Select version to deploy (0 to keep current, or 1-${max_idx}): " choice
+                if [[ "$choice" == "0" ]]; then
+                    if [[ ! -f "$reasoner_dir/reasoner_main.py" ]]; then
+                        echo "Error: No existing 'reasoner_main.py' found in '$reasoner_dir'."
+                        continue
+                    fi
+                    echo "Keeping existing MoS-Reasoner/reasoner_main.py as-is."
+                    break
+                elif [[ "$choice" =~ ^[0-9]+$ ]] && (( choice >= 1 && choice <= max_idx )); then
+                    local selected_file="${versions[$((choice - 1))]}"
+                    local chosen_name
+                    chosen_name=$(basename "$selected_file")
+                    cp "$selected_file" "$reasoner_dir/reasoner_main.py" || {
+                        echo "Error: Failed to copy '$chosen_name' into MoS-Reasoner/reasoner_main.py."
+                        return 1
+                    }
+                    echo "Updated MoS-Reasoner/reasoner_main.py <- $chosen_name"
+                    break
+                fi
+                echo "Invalid selection. Enter 0 or a number between 1 and ${max_idx}."
+            done
+        fi
+    else
+        if [[ ! -f "$reasoner_dir/reasoner_main.py" ]]; then
+            echo "Error: No 'reasoner_main.py' found in '$reasoner_dir' and no versions in '$versions_dir'."
+            return 1
+        fi
+        echo "No versioned files in 'MoS-Reasoner-Versions/'; deploying existing MoS-Reasoner/reasoner_main.py."
+    fi
+
+    # 2. Pick target Sprout(s) using the shared multi-select helper
+    local TARGET_INDICES=()
+    _select_target_sprouts || return 1
+
+    # 3. Sync clean MoS-Reasoner folder directly to ~/MoS-Reasoner on each selected Sprout
+    for idx in "${TARGET_INDICES[@]}"; do
+        local r_name="${ROBOT_NAMES[$idx]}"
+        local r_target="${ROBOT_USERS[$idx]}@${ROBOT_IPS[$idx]}"
+
+        SELECTED_ROBOT="$r_name" _check_wifi || continue
+
+        echo "-----------------------------------"
+        echo "Syncing MoS-Reasoner -> $r_name (${r_target}:~/MoS-Reasoner/)"
+        rsync -avz --delete --progress \
+            --exclude=".venv/" \
+            --exclude="__pycache__/" \
+            --exclude=".git/" \
+            -e "ssh -o ConnectTimeout=5" \
+            "${reasoner_dir}/" "${r_target}:~/MoS-Reasoner/" && \
+            echo "Success: Deployed MoS-Reasoner to $r_name!" || \
+            echo "Error: Failed to sync MoS-Reasoner to $r_name."
+    done
+}
+
+
+# ==========================================
+# 10. RUN REASONER ON ACTIVE SPROUT
+# ==========================================
+# Starts MoS-Reasoner interactively on the active Sprout, logs output locally, and stops on Ctrl+C
+rstartreasoner() {
+    _check_robot || return 1
+
+    if [[ "$SELECTED_ROBOT" != *"Sprout"* ]]; then
+        echo "Error: 'rstartreasoner' is only configured for Sprout robots (Active: $SELECTED_ROBOT)."
+        return 1
+    fi
+
+    local base_dir="${_ROBOT_ENV_DIR:-$HOME/MoS-Robots}"
+    local log_dir="$base_dir/reasoner_logs"
+    mkdir -p "$log_dir"
+
+    # Sanitize robot name (e.g., "Blue Sprout" -> "Blue_Sprout", "Sprout (Ethernet)" -> "Sprout_Ethernet")
+    local robot_name_clean="${SELECTED_ROBOT// /_}"
+    robot_name_clean="${robot_name_clean//[()]/}"
+
+    # Build filename: Logs_Reasoner_<RobotName>_<ID>_YYYYMMDD_HHMMSS.log
+    local id_part="${SELECTED_ROBOTID:+_ID${SELECTED_ROBOTID}}"
+    local log_file="$log_dir/Logs_Reasoner_${robot_name_clean}${id_part}_DATE$(date +%Y%m%d_%H%M%S).log"
+
+    rinfo
+    echo "Starting MoS-Reasoner on $SELECTED_ROBOT... (Press Ctrl+C to stop)"
+    echo "Saving log to: $log_file"
+    echo "-----------------------------------"
+
+    # -t: TTY for Ctrl+C | bash -lic: load ROS2 profile | tee: print live & save to local log
+    ssh -t -o ConnectTimeout=5 "$SELECTED_TARGET" "bash -lic 'cd ~/MoS-Reasoner && uv run --no-project reasoner_main.py'" 2>&1 | tee "$log_file"
+
+    echo
+    echo "-----------------------------------"
+    echo "Stopped MoS-Reasoner on $SELECTED_ROBOT."
+    echo "Log saved: $log_file"
+}

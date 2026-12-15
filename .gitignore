@@ -1,1 +1,8 @@
 robots.csv
+*/.env
+reasoner_logs/
+
+# Python virtual environments and cache files
+.venv/
+__pycache__/
+*.py[cod]

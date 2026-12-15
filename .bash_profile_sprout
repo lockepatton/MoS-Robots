@@ -1,0 +1,30 @@
+source ~/.bashrc
+
+#BASICS
+alias l='ls'
+alias vi='vim'
+alias ..='cd ..'
+alias up='cd ..'
+alias cdd='cd ~'
+
+# BASH PROFILE EDITS
+alias editbash='vi ~/.bash_profile'
+alias sourcebash='source ~/.bash_profile'
+alias seebash='cat ~/.bash_profile'
+alias seehistory='less ~/.bash_history'
+
+# API KEYS
+alias seekeys='cat /etc/fauna/fauna_services.env'
+alias editkeys='vi /etc/fauna/fauna_services.env'
+alias sourcekeys='source /etc/fauna/fauna_services.env'
+
+# WIFI
+alias seedevices='nmcli device wifi list'
+alias listwifi='nmcli device wifi list'
+
+# source /etc/fauna/fauna_services.env
+
+# START REASONER
+alias startreasoner='uv run ~/MoS-Reasoner/reasoner_main.py'
+
+# All API Keys are in /etc/fauna/fauna_services.env - GOOGLE, OPENAI, ELEVENLABS and DEEPGRAM API KEYS
